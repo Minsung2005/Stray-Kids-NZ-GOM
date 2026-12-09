@@ -291,6 +291,9 @@ async function shrinkStateImages(value) {
 function closeModal() { document.querySelector('.modal-backdrop')?.remove(); }
 function openModal(title, body) { closeModal(); document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" data-modal><div class="modal" role="dialog" aria-modal="true"><button class="modal-close" data-action="close-modal" aria-label="Close">×</button>${body}</div></div>`); document.querySelector('.modal-backdrop input')?.focus(); }
 const goById = (id) => state.orders.find((go) => go.id === id);
+function itemForSelection(go, key) {
+  return go?.items.reduce((match, item) => key.startsWith(`${item.id}-`) && (!match || item.id.length > match.id.length) ? item : match, undefined);
+}
 const tagClass = (type) => type.toLowerCase();
 const route = () => window.location.hash.replace(/^#/, '') || 'orders';
 
@@ -329,14 +332,15 @@ function availableOptionStock(item, option) {
   const setCount = item.setCount ?? item.totalSlots ?? 0;
   return Math.max(0, setCount - (item.claims?.[option] || 0));
 }
-function setRecords(item) {
+function setRecords(go, item) {
   if (item.kind !== 'set' || !item.options.length) return [];
   const setCount = item.setCount ?? item.totalSlots ?? 0;
   const requiredMembers = Math.ceil(item.options.length * (item.secureThreshold ?? 0.6));
   const holders = Object.fromEntries(item.options.map((member) => [member, []]));
   [...state.claims].reverse().forEach((claim) => {
+    if (claim.goId !== go.id) return;
     Object.entries(claim.selections || {}).forEach(([key, quantity]) => {
-      if (!key.startsWith(`${item.id}-`)) return;
+      if (itemForSelection(go, key) !== item) return;
       const member = key.slice(`${item.id}-`.length);
       if (!holders[member]) return;
       for (let count = 0; count < quantity; count += 1) holders[member].push(`@${claim.username}`);
@@ -367,7 +371,7 @@ function itemRow(go, item) {
 function claimPicker(go, item) {
   if (item.kind === 'merch') return `<div class="merch-picker"><div><strong>How many?</strong><p>Stock is limited to ${item.stock} pieces.</p></div><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="Standard set" data-delta="-1">−</button><b data-count="${item.id}-Standard set">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="Standard set" data-delta="1">+</button></div></div>`;
   if (item.kind === 'batch') return `<div class="batch-picker"><div><strong>Pick any member</strong><p>Member choice only affects sorting priority. Repeats are allowed.</p></div><select data-batch-select="${item.id}">${item.options.map((option) => `<option>${option}</option>`).join('')}</select><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="Any member" data-delta="-1">−</button><b data-count="${item.id}-Any member">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="Any member" data-delta="1">+</button></div></div>`;
-  const records = setRecords(item);
+  const records = setRecords(go, item);
   return `<div><div class="set-availability"><strong>${availableSets(item)} set${availableSets(item) === 1 ? '' : 's'} still available</strong><span>Select the members you want in your set.</span></div><div class="set-records">${records.map((record) => `<div class="set-record ${record.secured ? 'secured' : ''}"><strong>Set ${record.number} · ${record.secured ? 'Secured' : 'Still available'}</strong><div>${Object.entries(record.members).map(([member, holder]) => `<span class="${holder === 'Still available' ? 'member-available' : ''}">${member}: ${holder}</span>`).join('')}</div></div>`).join('')}</div><div class="member-grid">${item.options.map((member) => { const claimed = item.claims[member] || 0; const secured = setSecured(item, member); const remaining = availableOptionStock(item, member); return `<div class="member-tile ${secured ? 'secured' : ''}"><div class="member-name"><strong>${member}</strong><span>${remaining} ${remaining === 1 ? 'set' : 'sets'} available</span></div><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="-1">−</button><b data-count="${item.id}-${member}">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="1" ${remaining < 1 ? 'disabled' : ''}>+</button></div></div>`; }).join('')}<div class="member-tile ot-tile"><div class="member-name"><strong>All members</strong><span>Full set · ${money(item.price * item.options.length)}</span></div><button class="ot-button" data-action="ot-claim" data-item="${item.id}" ${item.options.some((option) => availableOptionStock(item, option) < 1) ? 'disabled' : ''}>Add full set</button></div></div></div>`;
 }
 function detailView(id) {
@@ -398,7 +402,7 @@ function owedRows() { return state.claims.map((claim, index) => { const go = goB
 function restoreClaimStock(claim) {
   const go = goById(claim.goId);
   Object.entries(claim.selections || {}).forEach(([key, quantity]) => {
-    const item = go?.items.find((candidate) => key.startsWith(`${candidate.id}-`));
+    const item = itemForSelection(go, key);
     if (!item) return;
     const option = key.slice(`${item.id}-`.length);
     if (item.kind === 'set') item.claims[option] = Math.max(0, (item.claims[option] || 0) - quantity);
@@ -493,17 +497,18 @@ function passwordManagerSection() {
 }
 function notFound() { return shell(`<div class="container empty-state"><span>404</span><h1>That GO wandered off.</h1><a class="primary-button" href="#orders">Back to orders</a></div>`); }
 
-function render() { const current = route(); if (current === 'orders') app.innerHTML = ordersView(); else if (current === 'shop') app.innerHTML = shopView(); else if (current === 'my-orders') app.innerHTML = myOrdersView(); else if (current === 'rules') app.innerHTML = rulesView(); else if (current === 'admin') app.innerHTML = isAdminUnlocked() ? adminView() : adminLoginView(); else if (current.startsWith('go/')) app.innerHTML = detailView(current.split('/')[1]); else app.innerHTML = notFound(); }
+function render() { const current = route(); if (current === 'orders') app.innerHTML = ordersView(); else if (current === 'shop') app.innerHTML = shopView(); else if (current === 'my-orders') app.innerHTML = myOrdersView(); else if (current === 'rules') app.innerHTML = rulesView(); else if (current === 'admin') app.innerHTML = isAdminUnlocked() ? adminView() : adminLoginView(); else if (current.startsWith('go/')) { app.innerHTML = detailView(current.split('/')[1]); updateSummary(); } else app.innerHTML = notFound(); }
 
 function claimStore() { return JSON.parse(sessionStorage.getItem('go-claim') || '{}'); }
 function adjustClaim(itemId, option, delta) { const store = claimStore(); const go = goById(route().split('/')[1]); const item = go?.items.find((candidate) => candidate.id === itemId); const maximum = item?.kind === 'set' ? availableOptionStock(item, option) : item?.kind === 'merch' ? Math.max(0, (item.stock || 0) - (item.claimed || 0)) : 10; const key = `${itemId}-${option}`; store[key] = Math.max(0, Math.min(maximum, (store[key] || 0) + delta)); sessionStorage.setItem('go-claim', JSON.stringify(store)); const count = document.querySelector(`[data-count="${CSS.escape(key)}"]`); if (count) count.textContent = store[key]; updateSummary(); }
-function updateSummary() { const summary = document.querySelector('#claim-summary'); if (!summary) return; const values = Object.entries(claimStore()).filter(([, value]) => value > 0); const go = goById(route().split('/')[1]); let total = 0; summary.innerHTML = values.length ? values.map(([key, value]) => { const item = go.items.find((candidate) => key.startsWith(`${candidate.id}-`)); total += item.price * value; return `<div class="summary-line"><span>${key.split('-').slice(1).join('-')} × ${value}</span><b>${money(item.price * value)}</b></div>`; }).join('') + `<div class="summary-total"><span>Total</span><b>${money(total)}</b></div>` : '<p class="muted">Your selected items will appear here.</p>'; }
+function updateSummary() { const summary = document.querySelector('#claim-summary'); if (!summary) return; const values = Object.entries(claimStore()).filter(([, value]) => value > 0); const go = goById(route().split('/')[1]); let total = 0; const invalid = values.some(([key]) => !itemForSelection(go, key)); summary.innerHTML = values.length ? values.map(([key, value]) => { const item = itemForSelection(go, key); if (!item) return ''; total += item.price * value; return `<div class="summary-line"><span>${item.name} · ${key.slice(item.id.length + 1)} × ${value}</span><b>${money(item.price * value)}</b></div>`; }).join('') + (invalid ? '<p class="muted">A previous selection is no longer available.</p><button type="button" class="secondary-button" data-action="clear-claim">Clear selections</button>' : '') + `<div class="summary-total"><span>Total</span><b>${money(total)}</b></div>` : '<p class="muted">Your selected items will appear here.</p>'; }
 
 document.addEventListener('click', async (event) => { const button = event.target.closest('[data-action]'); if (!button) return; const action = button.dataset.action;
   if (action === 'close-modal') { closeModal(); return; }
   if (action === 'menu') { document.querySelector('.main-nav')?.classList.toggle('menu-open'); return; }
   if (action === 'artist') { activeArtist = button.dataset.artist; render(); }
   if (action === 'toggle-item') { expandedItems.has(button.dataset.item) ? expandedItems.delete(button.dataset.item) : expandedItems.add(button.dataset.item); render(); updateSummary(); }
+  if (action === 'clear-claim') { sessionStorage.removeItem('go-claim'); render(); updateSummary(); }
   if (action === 'adjust-claim') adjustClaim(button.dataset.item, button.dataset.option, Number(button.dataset.delta));
   if (action === 'ot-claim') { const go = goById(route().split('/')[1]); const item = go.items.find((candidate) => candidate.id === button.dataset.item); if (availableSets(item) > 0) item.options.forEach((option) => adjustClaim(item.id, option, 1)); }
   if (action === 'shop-add') { const listing = state.shop.find((item) => item.id === button.dataset.shop); const items = basket(); const existing = items.find((item) => item.id === listing.id); if (existing) existing.quantity = Math.min(listing.stock, existing.quantity + 1); else items.push({ id: listing.id, name: listing.name, price: listing.price, quantity: 1 }); saveBasket(items); render(); notify(`${listing.name} added to your basket.`); }
@@ -661,7 +666,7 @@ document.addEventListener('submit', async (event) => {
     }
     return;
   }
-  if (form.id === 'claim-form') { const values = claimStore(); if (!Object.values(values).some((value) => value > 0)) { notify('Choose at least one item first.'); return; } const goId = route().split('/')[1]; const go = goById(goId); const username = form.username.value.trim().replace(/^@/, ''); const selections = Object.fromEntries(Object.entries(values).filter(([, value]) => value > 0)); const selectedItems = new Set(); const amount = Object.entries(selections).reduce((sum, [key, value]) => { const item = go.items.find((candidate) => key.startsWith(`${candidate.id}-`)); selectedItems.add(item.id); if (item.kind === 'set') { const option = key.slice(`${item.id}-`.length); item.claims[option] = (item.claims[option] || 0) + value; } else item.claimed = (item.claimed || 0) + value; return sum + item.price * value; }, 0); const firstItem = go.items.find((item) => Object.keys(selections).some((key) => key.startsWith(`${item.id}-`))); const claim = { username, goId, itemId: firstItem?.id || go.items[0].id, selections, amount, status: 'Pending', credit: 0 }; state.claims.unshift(claim); if (supabaseClient) { const result = await supabaseClient.from('claim_events').insert({ go_id: claim.goId, item_id: claim.itemId, instagram_username: claim.username, selections: claim.selections, amount: claim.amount, status: claim.status }).select('id').single(); if (result.error) { notify(`Claim sync failed: ${result.error.message}`); return; } claim.cloudClaimId = result.data.id; } save(); sessionStorage.setItem('go-manager-username', username.toLowerCase()); sessionStorage.removeItem('go-claim'); notify('Claim submitted. Check My orders for updates.'); window.location.hash = '#my-orders'; return; }
+  if (form.id === 'claim-form') { const values = claimStore(); if (!Object.values(values).some((value) => value > 0)) { notify('Choose at least one item first.'); return; } const goId = route().split('/')[1]; const go = goById(goId); const username = form.username.value.trim().replace(/^@/, ''); const selections = Object.fromEntries(Object.entries(values).filter(([, value]) => value > 0)); const selected = Object.entries(selections).map(([key, value]) => ({ key, value, item: itemForSelection(go, key) })); if (selected.some(({ item }) => !item)) { notify('A previous selection is no longer available. Clear selections and try again.'); return; } const amount = selected.reduce((sum, { key, value, item }) => { if (item.kind === 'set') { const option = key.slice(`${item.id}-`.length); item.claims[option] = (item.claims[option] || 0) + value; } else item.claimed = (item.claimed || 0) + value; return sum + item.price * value; }, 0); const claim = { username, goId, itemId: selected[0].item.id, selections, amount, status: 'Pending', credit: 0 }; state.claims.unshift(claim); if (supabaseClient) { const result = await supabaseClient.from('claim_events').insert({ go_id: claim.goId, item_id: claim.itemId, instagram_username: claim.username, selections: claim.selections, amount: claim.amount, status: claim.status }).select('id').single(); if (result.error) { notify(`Claim sync failed: ${result.error.message}`); return; } claim.cloudClaimId = result.data.id; } save(); sessionStorage.setItem('go-manager-username', username.toLowerCase()); sessionStorage.removeItem('go-claim'); notify('Claim submitted. Check My orders for updates.'); window.location.hash = '#my-orders'; return; }
   if (form.id === 'lookup-form') {
     await Promise.race([userAccountsReady.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000))]);
     const username = form.elements.namedItem('username').value.trim().replace(/^@/, '').toLowerCase();

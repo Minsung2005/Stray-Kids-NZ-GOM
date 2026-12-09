@@ -58,6 +58,7 @@ Dropdowns can also be deleted. Set dropdowns accept a set count and member optio
 New group orders include a sets-on-hand field. Set-based dropdowns secure at 60% of the configured set count for every member and show a visible `Secured` label on the GO once that threshold is reached.
 
 Admins can adjust an individual joiner's amount owed from the `Who owes me` table. Adjustments are saved and reflected in totals and exports.
+Existing claims keep their saved amounts when dropdown prices change. Check and adjust any previously incorrect claims individually.
 
 In Admin → Payments, use `Mark paid` on a payment proof to mark the matching joiner's claims as paid. Those claims then leave the outstanding `Who owes me` list while remaining in payment history.
 
