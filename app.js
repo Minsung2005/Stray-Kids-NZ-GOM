@@ -10,7 +10,7 @@ const DEMO = {
   rules: `# House rules\n\n**Claiming**\nClaims are binding. Please check the item, member and quantity before submitting.\n\n**Securing**\nA set secures when it reaches the minimum share shown on the item. Unsecured claims may be released after the GO closes.\n\n**Payment**\nPayment is due by the date shown. Include your Instagram username in the reference.\n\n**Shipping**\nNZ domestic shipping is stamped or tracked. Combine your claims where possible to save on postage.\n\n**Communication**\nUpdates happen through Instagram DMs and the group chat. Please reply promptly to payment and address requests.\n\n**Blocking**\nRepeated unpaid claims, chargebacks or harassment can result in a block from future GOs.`,
   payments: [{ id: 1, username: 'livskz', go: 'SKZOO 10cm Plush', amount: 42, method: 'Bank transfer', reference: 'LIV-026', submitted: '12 minutes ago', status: 'Pending' }, { id: 2, username: 'stayjinnie', go: 'ATE Album Vol. 2', amount: 31.5, method: 'PayPal', reference: 'ATE-JIN', submitted: '2 hours ago', status: 'Pending' }],
   storeOrders: [{ id: 1, username: 'livskz', vendor: 'JYP Shop', description: 'SKZOO 10cm Plush · Wolf Chan', amountOwed: 42, status: 'Awaiting payment' }, { id: 2, username: 'stayjinnie', vendor: 'Ktown4u', description: 'ATE Album Vol. 2 · Felix version', amountOwed: 31.5, status: 'Paid' }],
-  claims: [{ username: 'livskz', goId: 'skzoo', itemId: 'plush', selections: { 'Wolf Chan': 1 }, amount: 42, status: 'Paid', claimStatus: 'Secured', credit: 0 }, { username: 'stayjinnie', goId: 'ate', itemId: 'versions', selections: { Felix: 1 }, amount: 31.5, status: 'Paid', claimStatus: 'In transit (to End user)', credit: 0 }]
+  claims: [{ username: 'livskz', goId: 'skzoo', itemId: 'plush', selections: { 'Wolf Chan': 1 }, amount: 42, status: 'Paid', claimStatus: { 'Wolf Chan': 'Secured' }, credit: 0 }, { username: 'stayjinnie', goId: 'ate', itemId: 'versions', selections: { Felix: 1 }, amount: 31.5, status: 'Paid', claimStatus: { Felix: 'In transit (to End user)' }, credit: 0 }]
 };
 
 const app = document.querySelector('#app');
@@ -56,7 +56,7 @@ state.userAccounts ||= {};
 state.shop ||= structuredClone(DEMO.shop);
 state.settings ||= structuredClone(DEMO.settings);
 state.claims.forEach((claim) => {
-  claim.claimStatus ??= null;
+  claim.claimStatus ??= {};
 });
 state.orders.forEach((go) => {
   go.setsOnHand ??= 0;
@@ -404,12 +404,13 @@ function myOrdersView() {
   
   const claimsHtml = Object.entries(claimsByGo).map(([goId, items]) => {
     const go = goById(goId);
-    const claimStatusText = items[0].claimStatus || 'Pending';
     return `<details class="claim-group" open>
       <summary><strong>${go.name}</strong><span class="category ${tagClass(go.type)}">${go.type}</span></summary>
       <div class="claim-items">
         ${items.map((item) => {
           const itemAmount = Number(item.amount) * (item.qty / Object.values(item.selections || {}).reduce((sum, q) => sum + Number(q), 0));
+          const itemClaimStatuses = item.claimStatus || {};
+          const itemStatus = itemClaimStatuses[item.itemName];
           return `<article class="claim-status">
             <div>
               <h3>${item.itemName}</h3>
@@ -417,7 +418,7 @@ function myOrdersView() {
             </div>
             <div class="claim-right">
               <span class="claim-pill ${item.status.toLowerCase()}">${item.status}</span>
-              ${item.claimStatus ? `<span class="claim-status-badge">${claimStatusText}</span>` : ''}
+              ${itemStatus ? `<span class="claim-status-badge">${itemStatus}</span>` : ''}
               <strong>${money(itemAmount)}</strong>
               <span>${go.status === 'open' ? '' : 'GO closed · '}Due ${date(go.paymentDeadline)}</span>
               ${item.trackingNumber ? `<span>${item.carrier || 'Carrier'} · ${item.trackingNumber}</span>` : ''}
@@ -541,8 +542,10 @@ function adminFulfillment() {
     const goItemsHtml = items.map(({ claim, index, itemName, qty }, itemIndex) => {
       const itemAmount = Number(claim.amount) * (qty / Object.values(claim.selections || {}).reduce((sum, q) => sum + Number(q), 0));
       const itemStatus = claim.status;
-      const claimStatus = claim.claimStatus || 'Not set';
-      return `<tr data-admin-search-row="fulfillment" data-search-text="${claim.username} ${go?.name || ''} ${itemName}"><td><button class="table-action admin-username" data-action="view-customer" data-username="${claim.username}">@${claim.username}</button></td><td>${itemName}</td><td>${qty}</td><td>${money(itemAmount)}</td><td><select class="claim-status-select" data-claim="${index}" data-action="update-claim-status"><option value="">-- Select status --</option>${claimStatusOptions.map(opt => `<option value="${opt}" ${claimStatus === opt ? 'selected' : ''}>${opt}</option>`).join('')}</select></td><td><span class="claim-pill ${itemStatus.toLowerCase()}">${itemStatus}</span></td><td><button class="table-action" data-action="packing-claim" data-claim="${index}">Packing slip</button></td></tr>`;
+      const itemClaimStatuses = claim.claimStatus || {};
+      const claimStatus = itemClaimStatuses[itemName] || 'Not set';
+      const dataKey = `${index}|${itemName}`;
+      return `<tr data-admin-search-row="fulfillment" data-search-text="${claim.username} ${go?.name || ''} ${itemName}"><td><button class="table-action admin-username" data-action="view-customer" data-username="${claim.username}">@${claim.username}</button></td><td>${itemName}</td><td>${qty}</td><td>${money(itemAmount)}</td><td><select class="claim-status-select" data-claim="${dataKey}" data-action="update-claim-status"><option value="">-- Select status --</option>${claimStatusOptions.map(opt => `<option value="${opt}" ${claimStatus === opt ? 'selected' : ''}>${opt}</option>`).join('')}</select></td><td><span class="claim-pill ${itemStatus.toLowerCase()}">${itemStatus}</span></td><td><button class="table-action" data-action="packing-claim" data-claim="${index}">Packing slip</button></td></tr>`;
     }).join('');
     return `<div class="fulfillment-go-section"><h3 class="fulfillment-go-header">${go?.name || 'Unknown GO'}</h3><div class="table-card"><table><thead><tr><th>Joiner</th><th>Item</th><th>Qty</th><th>Amount</th><th>Claim Status</th><th>Status</th><th></th></tr></thead><tbody>${goItemsHtml}</tbody></table></div></div>`;
   }).join('');
@@ -731,13 +734,20 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', (event) => {
   const select = event.target.closest('[data-action="update-claim-status"]');
   if (!select || !select.value) return;
-  const indexes = select.dataset.claim.split(',').map(Number);
-  indexes.forEach((index) => {
+  const dataKey = select.dataset.claim;
+  
+  if (dataKey.includes('|')) {
+    const [indexStr, itemName] = dataKey.split('|');
+    const index = Number(indexStr);
     const claim = state.claims[index];
     if (claim) {
-      claim.claimStatus = select.value;
+      if (!claim.claimStatus) claim.claimStatus = {};
+      claim.claimStatus[itemName] = select.value;
     }
-  });
+  } else {
+    // This shouldn't happen if data-claim is set correctly
+    console.warn('Invalid data-claim format:', dataKey);
+  }
   save({ publicOnly: true });
   render();
   notify('Claim status updated.');
