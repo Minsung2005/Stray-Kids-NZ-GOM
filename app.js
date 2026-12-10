@@ -489,7 +489,7 @@ function adminPayments() {
 }
 const claimsFromIndexes = (value) => String(value ?? '').split(',').filter((v) => v !== '').map((v) => state.claims[Number(v)]).filter(Boolean);
 function adminShipping() { 
-  const shippingClaims = state.claims.map((claim, index) => ({ claim, index })).filter(({ claim }) => ['Paid', 'Ready', 'Shipped'].includes(claim.status)).sort((a, b) => a.claim.username.toLowerCase().localeCompare(b.claim.username.toLowerCase()) || (goById(a.claim.goId)?.name || '').localeCompare(goById(b.claim.goId)?.name || '')); 
+  const shippingClaims = state.claims.map((claim, index) => ({ claim, index })).filter(({ claim }) => ['Pending', 'Paid', 'Ready', 'Shipped'].includes(claim.status)).sort((a, b) => a.claim.username.toLowerCase().localeCompare(b.claim.username.toLowerCase()) || (goById(a.claim.goId)?.name || '').localeCompare(goById(b.claim.goId)?.name || '')); 
   const shippingGroups = []; 
   shippingClaims.forEach(({ claim, index }) => { 
     const key = `${claim.username.toLowerCase()}|${claim.goId}`; 
