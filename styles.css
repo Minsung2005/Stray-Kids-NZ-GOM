@@ -33,3 +33,4 @@
 .claim-group summary .category { margin-left: auto; }
 .claim-items { padding: 12px 0; }
 .claim-group[open] > summary { border-bottom: 2px solid var(--green-strong); }
+.fulfillment-go-section{margin-bottom:16px}.fulfillment-go-header{font-family:var(--anton);font-size:16px;text-transform:uppercase;letter-spacing:.04em;font-weight:400;margin:0 0 12px 0;padding:0 0 10px 0;border-bottom:2px solid var(--green-strong);color:var(--ink)}
