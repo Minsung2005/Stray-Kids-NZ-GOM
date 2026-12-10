@@ -23,3 +23,7 @@
 .claim-breakdown{margin:6px 0 4px;padding-left:18px;font-size:.85rem}
 .bulk-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .bulk-check{display:flex;align-items:center;margin-right:8px}
+
+.claim-status-badge{display:inline-block;background:#ffd7af;color:#8c5a1f;border-radius:6px;padding:4px 8px;font-size:9px;font-weight:700;text-transform:uppercase;margin-left:4px}
+.claim-status-select{border:1px solid var(--line);border-radius:6px;background:#fff;padding:7px;font-size:11px;width:100%;max-width:200px;outline:none}
+.claim-status-select:focus{outline:2px solid var(--green);outline-offset:1px}
