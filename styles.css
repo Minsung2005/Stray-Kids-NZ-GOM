@@ -27,3 +27,9 @@
 .claim-status-badge{display:inline-block;background:#ffd7af;color:#8c5a1f;border-radius:6px;padding:4px 8px;font-size:9px;font-weight:700;text-transform:uppercase;margin-left:4px}
 .claim-status-select{border:1px solid var(--line);border-radius:6px;background:#fff;padding:7px;font-size:11px;width:100%;max-width:200px;outline:none}
 .claim-status-select:focus{outline:2px solid var(--green);outline-offset:1px}
+.claim-group { margin-bottom: 16px; }
+.claim-group summary { cursor: pointer; font-size: 15px; font-weight: 700; padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.claim-group summary strong { margin: 0; }
+.claim-group summary .category { margin-left: auto; }
+.claim-items { padding: 12px 0; }
+.claim-group[open] > summary { border-bottom: 2px solid var(--green-strong); }
