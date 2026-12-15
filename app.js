@@ -10,7 +10,7 @@ const DEMO = {
   rules: `# House rules\n\n**Claiming**\nClaims are binding. Please check the item, member and quantity before submitting.\n\n**Securing**\nA set secures when it reaches the minimum share shown on the item. Unsecured claims may be released after the GO closes.\n\n**Payment**\nPayment is due by the date shown. Include your Instagram username in the reference.\n\n**Shipping**\nNZ domestic shipping is stamped or tracked. Combine your claims where possible to save on postage.\n\n**Communication**\nUpdates happen through Instagram DMs and the group chat. Please reply promptly to payment and address requests.\n\n**Blocking**\nRepeated unpaid claims, chargebacks or harassment can result in a block from future GOs.`,
   payments: [{ id: 1, username: 'livskz', go: 'SKZOO 10cm Plush', amount: 42, method: 'Bank transfer', reference: 'LIV-026', submitted: '12 minutes ago', status: 'Pending' }, { id: 2, username: 'stayjinnie', go: 'ATE Album Vol. 2', amount: 31.5, method: 'PayPal', reference: 'ATE-JIN', submitted: '2 hours ago', status: 'Pending' }],
   storeOrders: [{ id: 1, username: 'livskz', vendor: 'JYP Shop', description: 'SKZOO 10cm Plush · Wolf Chan', amountOwed: 42, status: 'Awaiting payment' }, { id: 2, username: 'stayjinnie', vendor: 'Ktown4u', description: 'ATE Album Vol. 2 · Felix version', amountOwed: 31.5, status: 'Paid' }],
-  claims: [{ username: 'livskz', goId: 'skzoo', itemId: 'plush', selections: { 'Wolf Chan': 1 }, amount: 42, status: 'Paid', claimStatus: { 'Wolf Chan': 'Secured' }, credit: 0 }, { username: 'stayjinnie', goId: 'ate', itemId: 'versions', selections: { Felix: 1 }, amount: 31.5, status: 'Paid', claimStatus: { Felix: 'In transit (to End user)' }, credit: 0 }]
+  claims: [{ username: 'livskz', goId: 'skzoo', itemId: 'plush', selections: { 'plush-Standard set': 1 }, amount: 42, status: 'Paid', claimStatus: { 'plush-Standard set': 'Secured' }, credit: 0 }, { username: 'stayjinnie', goId: 'ate', itemId: 'versions', selections: { 'versions-Felix': 1 }, amount: 31.5, status: 'Paid', claimStatus: { 'versions-Felix': 'In transit (to End user)' }, credit: 0 }]
 };
 
 const app = document.querySelector('#app');
@@ -57,6 +57,29 @@ state.shop ||= structuredClone(DEMO.shop);
 state.settings ||= structuredClone(DEMO.settings);
 state.claims.forEach((claim) => {
   claim.claimStatus ??= {};
+  // Normalize selection keys to include item ID prefix if missing
+  const go = state.orders?.find(o => o.id === claim.goId);
+  if (go && claim.selections) {
+    const normalizedSelections = {};
+    const normalizedClaimStatus = {};
+    Object.entries(claim.selections).forEach(([key, value]) => {
+      let normalizedKey = key;
+      // If key doesn't contain a hyphen, it needs the item ID prefix
+      if (!key.includes('-') && claim.itemId) {
+        normalizedKey = `${claim.itemId}-${key}`;
+      }
+      normalizedSelections[normalizedKey] = value;
+      // Also migrate claimStatus keys
+      if (claim.claimStatus && claim.claimStatus[key]) {
+        normalizedClaimStatus[normalizedKey] = claim.claimStatus[key];
+        delete claim.claimStatus[key];
+      }
+    });
+    if (Object.keys(normalizedSelections).some(k => k !== Object.keys(claim.selections)[0])) {
+      claim.selections = normalizedSelections;
+      claim.claimStatus = { ...claim.claimStatus, ...normalizedClaimStatus };
+    }
+  }
 });
 state.orders.forEach((go) => {
   go.setsOnHand ??= 0;
@@ -340,18 +363,33 @@ function setRecords(go, item) {
   const setCount = item.setCount ?? item.totalSlots ?? 0;
   const requiredMembers = Math.ceil(item.options.length * (item.secureThreshold ?? 0.6));
   const holders = Object.fromEntries(item.options.map((member) => [member, []]));
+  
+  // First pass: collect all claims in order (oldest first) and track which set each should belong to
   [...state.claims].reverse().forEach((claim) => {
     if (claim.goId !== go.id) return;
     Object.entries(claim.selections || {}).forEach(([key, quantity]) => {
       if (itemForSelection(go, key) !== item) return;
       const member = key.slice(`${item.id}-`.length);
       if (!holders[member]) return;
-      for (let count = 0; count < quantity; count += 1) holders[member].push(`@${claim.username}`);
+      
+      // For each quantity claimed by this user for this member
+      for (let count = 0; count < quantity; count += 1) {
+        holders[member].push(`@${claim.username}`);
+      }
     });
   });
-  return Array.from({ length: setCount }, (_, index) => {
+  
+  // Calculate actual number of sets needed (max claims for any member)
+  const maxClaimsPerMember = Math.max(...Object.values(holders).map((arr) => arr.length), 1);
+  const actualSetCount = Math.max(setCount, maxClaimsPerMember);
+  
+  // Second pass: generate set records with proper set assignment
+  return Array.from({ length: actualSetCount }, (_, index) => {
     const setNumber = index + 1;
-    const members = Object.fromEntries(item.options.map((member) => [member, holders[member][index] || 'Still available']));
+    const members = Object.fromEntries(item.options.map((member) => {
+      const holder = holders[member][index];
+      return [member, holder || 'Still available'];
+    }));
     const filledMembers = Object.values(members).filter((holder) => holder !== 'Still available').length;
     return { number: setNumber, members, secured: filledMembers >= requiredMembers };
   });
@@ -375,7 +413,11 @@ function claimPicker(go, item) {
   if (item.kind === 'merch') return `<div class="merch-picker"><div><strong>How many?</strong><p>Stock is limited to ${item.stock} pieces.</p></div><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="Standard set" data-delta="-1">−</button><b data-count="${item.id}-Standard set">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="Standard set" data-delta="1">+</button></div></div>`;
   if (item.kind === 'batch') return `<div class="batch-picker"><div><strong>Pick any member</strong><p>Member choice only affects sorting priority. Repeats are allowed.</p></div><select data-batch-select="${item.id}">${item.options.map((option) => `<option>${option}</option>`).join('')}</select><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="Any member" data-delta="-1">−</button><b data-count="${item.id}-Any member">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="Any member" data-delta="1">+</button></div></div>`;
   const records = setRecords(go, item);
-  return `<div><div class="set-availability"><strong>${availableSets(item)} set${availableSets(item) === 1 ? '' : 's'} still available</strong><span>Select the members you want in your set.</span></div><div class="set-records">${records.map((record) => `<div class="set-record ${record.secured ? 'secured' : ''}"><strong>Set ${record.number} · ${record.secured ? 'Secured' : 'Still available'}</strong><div>${Object.entries(record.members).map(([member, holder]) => `<span class="${holder === 'Still available' ? 'member-available' : ''}">${member}: ${holder}</span>`).join('')}</div></div>`).join('')}</div><div class="member-grid">${item.options.map((member) => { const claimed = item.claims[member] || 0; const secured = setSecured(item, member); const remaining = availableOptionStock(item, member); return `<div class="member-tile ${secured ? 'secured' : ''}"><div class="member-name"><strong>${member}</strong><span>${remaining} ${remaining === 1 ? 'set' : 'sets'} available</span></div><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="-1">−</button><b data-count="${item.id}-${member}">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="1" ${remaining < 1 ? 'disabled' : ''}>+</button></div></div>`; }).join('')}<div class="member-tile ot-tile"><div class="member-name"><strong>All members</strong><span>Full set · ${money(item.price * item.options.length)}</span></div><button class="ot-button" data-action="ot-claim" data-item="${item.id}" ${item.options.some((option) => availableOptionStock(item, option) < 1) ? 'disabled' : ''}>Add full set</button></div></div></div>`;
+  const setCount = item.setCount ?? item.totalSlots ?? 0;
+  const availableText = availableSets(item) > 0 
+    ? `${availableSets(item)} set${availableSets(item) === 1 ? '' : 's'} still available`
+    : 'All planned sets filled (you can still join extra sets)';
+  return `<div><div class="set-availability"><strong>${availableText}</strong><span>Select the members you want in your set.</span></div><div class="set-records">${records.map((record) => `<div class="set-record ${record.secured ? 'secured' : ''}"><strong>Set ${record.number}${record.number > setCount ? ' (Extra)' : ''} · ${record.secured ? 'Secured' : 'Still available'}</strong><div>${Object.entries(record.members).map(([member, holder]) => `<span class="${holder === 'Still available' ? 'member-available' : ''}">${member}: ${holder}</span>`).join('')}</div></div>`).join('')}</div><div class="member-grid">${item.options.map((member) => { const claimed = item.claims[member] || 0; const secured = setSecured(item, member); const remaining = availableOptionStock(item, member); return `<div class="member-tile ${secured ? 'secured' : ''}"><div class="member-name"><strong>${member}</strong><span>${remaining} ${remaining === 1 ? 'set' : 'sets'} available</span></div><div class="stepper"><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="-1">−</button><b data-count="${item.id}-${member}">0</b><button data-action="adjust-claim" data-item="${item.id}" data-option="${member}" data-delta="1">+</button></div></div>`; }).join('')}<div class="member-tile ot-tile"><div class="member-name"><strong>All members</strong><span>Full set · ${money(item.price * item.options.length)}</span></div><button class="ot-button" data-action="ot-claim" data-item="${item.id}">Add full set</button></div></div></div>`;
 }
 function detailView(id) {
   const go = goById(id); if (!go) return notFound();
@@ -547,7 +589,9 @@ function adminFulfillment() {
       const dataKey = `${index}|${itemName}`;
       return `<tr data-admin-search-row="fulfillment" data-search-text="${claim.username} ${go?.name || ''} ${itemName}"><td><button class="table-action admin-username" data-action="view-customer" data-username="${claim.username}">@${claim.username}</button></td><td>${itemName}</td><td>${qty}</td><td>${money(itemAmount)}</td><td><select class="claim-status-select" data-claim="${dataKey}" data-action="update-claim-status"><option value="">-- Select status --</option>${claimStatusOptions.map(opt => `<option value="${opt}" ${claimStatus === opt ? 'selected' : ''}>${opt}</option>`).join('')}</select></td><td><span class="claim-pill ${itemStatus.toLowerCase()}">${itemStatus}</span></td><td><button class="table-action" data-action="packing-claim" data-claim="${index}">Packing slip</button></td></tr>`;
     }).join('');
-    return `<div class="fulfillment-go-section"><h3 class="fulfillment-go-header">${go?.name || 'Unknown GO'}</h3><div class="table-card"><table><thead><tr><th>Joiner</th><th>Item</th><th>Qty</th><th>Amount</th><th>Claim Status</th><th>Status</th><th></th></tr></thead><tbody>${goItemsHtml}</tbody></table></div></div>`;
+    const securedCount = items.filter(({ claim, itemName }) => claim.claimStatus?.[itemName] === 'Secured').length;
+    const allSecured = items.length > 0 && securedCount === items.length;
+    return `<div class="fulfillment-go-section"><div class="fulfillment-go-header-row"><h3 class="fulfillment-go-header">${go?.name || 'Unknown GO'}</h3><button class="secondary-button" data-action="secure-all-go" data-go="${goId}" ${allSecured ? 'disabled' : ''}>${allSecured ? '✓ All secured' : 'Secure all'}</button></div><div class="table-card"><table><thead><tr><th>Joiner</th><th>Item</th><th>Qty</th><th>Amount</th><th>Claim Status</th><th>Status</th><th></th></tr></thead><tbody>${goItemsHtml}</tbody></table></div></div>`;
   }).join('');
   return `<div class="admin-toolbar"><div><h2>Fulfillment queue</h2><p class="muted">View items by GO. Each item appears as a separate line.</p></div>${search}</div>${Object.keys(fulfillmentByGo).length ? goSections : '<div class="table-card"><p class="muted">No items are waiting for fulfillment.</p></div>'}`;
 }
@@ -588,7 +632,7 @@ function notFound() { return shell(`<div class="container empty-state"><span>404
 function render() { const current = route(); if (current === 'orders') app.innerHTML = ordersView(); else if (current === 'shop') app.innerHTML = shopView(); else if (current === 'my-orders') app.innerHTML = myOrdersView(); else if (current === 'rules') app.innerHTML = rulesView(); else if (current === 'admin') app.innerHTML = isAdminUnlocked() ? adminView() : adminLoginView(); else if (current.startsWith('go/')) { app.innerHTML = detailView(current.split('/')[1]); updateSummary(); } else app.innerHTML = notFound(); }
 
 function claimStore() { return JSON.parse(sessionStorage.getItem('go-claim') || '{}'); }
-function adjustClaim(itemId, option, delta) { const store = claimStore(); const go = goById(route().split('/')[1]); const item = go?.items.find((candidate) => candidate.id === itemId); const maximum = item?.kind === 'set' ? availableOptionStock(item, option) : item?.kind === 'merch' ? Math.max(0, (item.stock || 0) - (item.claimed || 0)) : 10; const key = `${itemId}-${option}`; store[key] = Math.max(0, Math.min(maximum, (store[key] || 0) + delta)); sessionStorage.setItem('go-claim', JSON.stringify(store)); const count = document.querySelector(`[data-count="${CSS.escape(key)}"]`); if (count) count.textContent = store[key]; updateSummary(); }
+function adjustClaim(itemId, option, delta) { const store = claimStore(); const go = goById(route().split('/')[1]); const item = go?.items.find((candidate) => candidate.id === itemId); const maximum = item?.kind === 'merch' ? Math.max(0, (item.stock || 0) - (item.claimed || 0)) : item?.kind === 'batch' ? 10 : Infinity; const key = `${itemId}-${option}`; store[key] = Math.max(0, Math.min(maximum, (store[key] || 0) + delta)); sessionStorage.setItem('go-claim', JSON.stringify(store)); const count = document.querySelector(`[data-count="${CSS.escape(key)}"]`); if (count) count.textContent = store[key]; updateSummary(); }
 function updateSummary() { const summary = document.querySelector('#claim-summary'); if (!summary) return; const values = Object.entries(claimStore()).filter(([, value]) => value > 0); const go = goById(route().split('/')[1]); let total = 0; const invalid = values.some(([key]) => !itemForSelection(go, key)); summary.innerHTML = values.length ? values.map(([key, value]) => { const item = itemForSelection(go, key); if (!item) return ''; total += item.price * value; return `<div class="summary-line"><span>${item.name} · ${key.slice(item.id.length + 1)} × ${value}</span><b>${money(item.price * value)}</b></div>`; }).join('') + (invalid ? '<p class="muted">A previous selection is no longer available.</p><button type="button" class="secondary-button" data-action="clear-claim">Clear selections</button>' : '') + `<div class="summary-total"><span>Total</span><b>${money(total)}</b></div>` : '<p class="muted">Your selected items will appear here.</p>'; }
 
 document.addEventListener('click', async (event) => { const button = event.target.closest('[data-action]'); if (!button) return; const action = button.dataset.action;
@@ -598,7 +642,7 @@ document.addEventListener('click', async (event) => { const button = event.targe
   if (action === 'toggle-item') { expandedItems.has(button.dataset.item) ? expandedItems.delete(button.dataset.item) : expandedItems.add(button.dataset.item); render(); updateSummary(); }
   if (action === 'clear-claim') { sessionStorage.removeItem('go-claim'); render(); updateSummary(); }
   if (action === 'adjust-claim') adjustClaim(button.dataset.item, button.dataset.option, Number(button.dataset.delta));
-  if (action === 'ot-claim') { const go = goById(route().split('/')[1]); const item = go.items.find((candidate) => candidate.id === button.dataset.item); if (availableSets(item) > 0) item.options.forEach((option) => adjustClaim(item.id, option, 1)); }
+  if (action === 'ot-claim') { const go = goById(route().split('/')[1]); const item = go.items.find((candidate) => candidate.id === button.dataset.item); item.options.forEach((option) => adjustClaim(item.id, option, 1)); }
   if (action === 'shop-add') { const listing = state.shop.find((item) => item.id === button.dataset.shop); const items = basket(); const existing = items.find((item) => item.id === listing.id); if (existing) existing.quantity = Math.min(listing.stock, existing.quantity + 1); else items.push({ id: listing.id, name: listing.name, price: listing.price, quantity: 1 }); saveBasket(items); render(); notify(`${listing.name} added to your basket.`); }
   if (action === 'checkout-shop') openModal('Shop checkout', `<p class="eyebrow">BASKET READY</p><h2>Complete your shop order</h2><p class="modal-copy">Your items can be combined with a GO shipment later.</p><form data-form="shop-checkout"><label>Instagram username<input name="username" required placeholder="@yourusername" /></label><label>Notes for organiser<textarea name="notes" rows="3" placeholder="Optional"></textarea></label><button class="primary-button" type="submit">Place shop order ↗</button></form>`);
   if (action === 'refresh') { state = JSON.parse(localStorage.getItem(STORE_KEY) || JSON.stringify(DEMO)); render(); notify('Your order view is up to date.'); }
@@ -628,6 +672,29 @@ document.addEventListener('click', async (event) => { const button = event.targe
   if (action === 'mark-user-paid') { const username = button.dataset.username.toLowerCase(); state.claims.filter((claim) => claim.username.toLowerCase() === username && claim.status !== 'Supplied').forEach((claim) => { claim.status = 'Paid'; }); save({ publicOnly: true }); render(); notify(`@${button.dataset.username} claims marked paid.`); }
   if (action === 'packing-user') { const group = claimsByUsername().find((entry) => entry.username.toLowerCase() === button.dataset.username.toLowerCase()); if (group) downloadFile(`packing-slip-${group.username}.txt`, packingSlipForClaims(group.username, group.claims)); }
   if (action === 'packing-claim') { const group = claimsFromIndexes(button.dataset.claim); const claim = group[0]; if (claim) { downloadFile(`packing-slip-${claim.username}-${claim.goId}.txt`, packingSlipForClaims(claim.username, group.map((item) => ({ claim: item })))); notify(`Packing slip downloaded for @${claim.username}.`); } }
+  if (action === 'secure-all-go') {
+    const goId = Number(button.dataset.go);
+    const go = goById(goId);
+    const goName = go?.name || 'Unknown GO';
+    const claimsForGo = state.claims.filter((claim) => claim.goId === goId);
+    let securedCount = 0;
+    claimsForGo.forEach((claim) => {
+      if (!claim.claimStatus) claim.claimStatus = {};
+      Object.keys(claim.selections).forEach((itemKey) => {
+        if (claim.claimStatus[itemKey] !== 'Secured') {
+          claim.claimStatus[itemKey] = 'Secured';
+          securedCount++;
+        }
+      });
+    });
+    if (securedCount > 0) {
+      save({ publicOnly: true });
+      render();
+      notify(`${securedCount} item${securedCount === 1 ? '' : 's'} in ${goName} marked as secured.`);
+    } else {
+      notify(`All items in ${goName} are already secured.`);
+    }
+  }
   if (action === 'manual-payment') openModal('Add payment', `<p class="eyebrow">ADMIN PAYMENT</p><h2>Record a payment</h2><p class="modal-copy">Add an offline payment and optionally mark all matching claims paid.</p><form data-form="manual-payment"><label>Instagram username<input name="username" required placeholder="@username" /></label><label>Amount<input name="amount" type="number" min="0.01" step="0.01" required /></label><label>Payment method<select name="method"><option>Bank transfer</option><option>PayPal</option><option>Cash</option><option>Other</option></select></label><label>Reference<input name="reference" required placeholder="Receipt or transaction reference" /></label><label><input name="markPaid" type="checkbox" checked /> Mark this username’s unpaid claims as paid</label><button class="primary-button" type="submit">Add payment ↗</button></form>`);
   if (action === 'bulk-select-claims') {
     const boxes = [...document.querySelectorAll('.bulk-claim')];
