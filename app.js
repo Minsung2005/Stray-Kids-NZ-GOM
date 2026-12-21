@@ -529,9 +529,10 @@ function openGoPaymentGroups() {
   return [...state.orders]
     .sort((a, b) => Number(a.status !== 'open') - Number(b.status !== 'open'))
     .map((go) => {
-      const claims = dedupeOpenClaims(state.claims
+      // Don't deduplicate in payments section - show all claims including those with different claimStatus
+      const claims = state.claims
         .map((claim, index) => ({ claim, index }))
-        .filter(({ claim }) => claim.goId === go.id))
+        .filter(({ claim }) => claim.goId === go.id)
         .sort((a, b) => Number(['Paid', 'Supplied'].includes(a.claim.status)) - Number(['Paid', 'Supplied'].includes(b.claim.status)) || a.claim.username.toLowerCase().localeCompare(b.claim.username.toLowerCase()));
       return {
         go,
